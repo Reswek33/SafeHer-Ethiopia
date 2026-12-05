@@ -5,6 +5,9 @@ import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import { createPrismaStore } from "./store/prismaStore.js";
 
+const store = createPrismaStore(prisma);
+const app = createApp({ checkDatabase: createDatabaseCheck(prisma), store });
+
 async function connectWithRetry(): Promise<void> {
   const maxAttempts = 5;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -31,9 +34,6 @@ async function connectWithRetry(): Promise<void> {
 
 async function main(): Promise<void> {
   await connectWithRetry();
-
-  const store = createPrismaStore(prisma);
-  const app = createApp({ checkDatabase: createDatabaseCheck(prisma), store });
 
   // Remove expired sign-in sessions now and then hourly.
   const purge = () =>
@@ -63,4 +63,9 @@ async function main(): Promise<void> {
   });
 }
 
-void main();
+// On Vercel serverless, export the Express app directly without binding a port.
+if (process.env["VERCEL"] !== "1") {
+  void main();
+}
+
+export default app;
