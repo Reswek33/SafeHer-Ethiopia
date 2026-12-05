@@ -22,7 +22,7 @@ export function readCookie(header: string | undefined, name: string): string | u
 const baseOptions = (): CookieOptions => ({
   httpOnly: true, // not readable by page scripts
   secure: env.NODE_ENV === "production", // HTTPS only in production
-  sameSite: "lax",
+  sameSite: env.NODE_ENV === "production" ? "none" : "lax",
   path: "/",
 });
 
