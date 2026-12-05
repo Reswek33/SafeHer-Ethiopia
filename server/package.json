@@ -4,6 +4,7 @@
   "private": true,
   "description": "SafeHer Ethiopia API (Express, TypeScript, PostgreSQL, Prisma)",
   "type": "module",
+  "main": "dist/index.js",
   "engines": {
     "node": ">=20"
   },
