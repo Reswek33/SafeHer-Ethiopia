@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import cors from "cors";
 import express from "express";
-import helmet from "helmet";
+import helmetImport from "helmet";
 import { pinoHttp } from "pino-http";
 import { env } from "./config/env.js";
 import type { DatabaseCheck } from "./lib/db-health.js";
@@ -13,6 +13,14 @@ import { createRateLimiter } from "./middleware/rateLimit.js";
 import { requireTrustedOrigin } from "./middleware/trustedOrigin.js";
 import { createApiRouter } from "./routes/index.js";
 import { healthRouter } from "./routes/health.js";
+
+// TypeScript 5.9 NodeNext resolves helmet's CJS types as a namespace object while Node ESM
+// resolves the callable default export directly; unwrap safely at both compile time and runtime.
+const helmet = (
+  typeof helmetImport === "function"
+    ? helmetImport
+    : (helmetImport as unknown as { default: () => express.RequestHandler }).default
+) as () => express.RequestHandler;
 
 export interface AppDependencies {
   checkDatabase: DatabaseCheck;
