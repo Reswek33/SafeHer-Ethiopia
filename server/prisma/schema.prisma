@@ -1,0 +1,341 @@
+// SafeHer Ethiopia database schema.
+//
+// Privacy by design:
+//  - Survivors never have accounts. Reports, emergency requests and referrals are identified by a
+//    public `reference` plus a secret access code of which only the hash (`accessCodeHash`) is stored.
+//  - Free text, location and contact fields are stored encrypted (`*Encrypted`, filled in by the
+//    reporting modules) and are never selected by organization or admin endpoints.
+//  - Report, EmergencyRequest and Referral are separate tables. Report has NO relation to Referral,
+//    so a report can never automatically create a referral.
+//  - Consent lives in ConsentRecord. An organization can only read a report if a granted, unrevoked
+//    ConsentRecord with purpose REPORT_SHARE links that report to that organization.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------- Enums ----------
+
+enum UserRole {
+  ADMIN
+  ORGANIZATION
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  SUSPENDED
+}
+
+enum ServiceCategory {
+  MEDICAL
+  LEGAL
+  PSYCHOLOGICAL
+  PROTECTION
+}
+
+enum ReportCategory {
+  PHYSICAL
+  SEXUAL
+  DOMESTIC
+  EMOTIONAL
+  ECONOMIC
+  DIGITAL
+  HARMFUL
+  OTHER
+}
+
+enum DangerAnswer {
+  YES
+  NO
+  UNSPECIFIED
+}
+
+enum ReportNeed {
+  MEDICAL
+  LEGAL
+  PSYCHOLOGICAL
+  SHELTER
+  EMERGENCY
+  OTHER
+}
+
+enum ReportStatus {
+  RECEIVED
+  WITHDRAWN
+}
+
+enum EmergencyCategory {
+  PHYSICAL_DANGER
+  SEXUAL_VIOLENCE
+  STALKING_THREATS
+  OTHER
+}
+
+enum EmergencyStatus {
+  SUBMITTED
+  RECEIVED
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum EmergencyMode {
+  DEMO
+  LIVE
+}
+
+enum ContactMethod {
+  NONE
+  PHONE
+  SMS
+  EMAIL
+}
+
+enum ReferralStatus {
+  PENDING
+  ACCEPTED
+  COMPLETED
+  DECLINED
+  CANCELLED
+}
+
+enum ConsentPurpose {
+  REPORT_SUBMISSION
+  REPORT_SHARE
+  REFERRAL
+  EMERGENCY_REQUEST
+  CONTACT_FOLLOW_UP
+}
+
+// ---------- Infrastructure ----------
+
+model AppMeta {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// ---------- Staff accounts (ADMIN and ORGANIZATION only; survivors never have accounts) ----------
+
+model User {
+  id                String     @id @default(cuid())
+  email             String     @unique
+  passwordHash      String // Argon2id, never plain text
+  displayName       String
+  role              UserRole
+  status            UserStatus @default(ACTIVE)
+  organizationId    String? // required for ORGANIZATION users, null for ADMIN (enforced in code)
+  failedLoginCount  Int        @default(0)
+  lockedUntil       DateTime?
+  lastLoginAt       DateTime?
+  passwordChangedAt DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  sessions     Session[]
+  auditLogs    AuditLog[]
+
+  @@index([organizationId])
+  @@index([role, status])
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique // SHA-256 of the cookie token; the raw token is never stored
+  csrfToken  String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ---------- Support directory ----------
+
+model Organization {
+  id                 String             @id @default(cuid())
+  slug               String             @unique
+  name               String
+  category           ServiceCategory
+  location           String
+  description        String
+  hours              String
+  contact            String
+  verification       VerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  acceptingReferrals Boolean            @default(true)
+  isFictionalDemo    Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  users             User[]
+  services          SupportService[]
+  referrals         Referral[]
+  consents          ConsentRecord[]
+  emergencyRequests EmergencyRequest[]
+
+  @@index([verification])
+  @@index([category])
+}
+
+model SupportService {
+  id             String          @id @default(cuid())
+  organizationId String
+  name           String
+  category       ServiceCategory
+  available      Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  referrals    Referral[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, available])
+}
+
+// ---------- Confidential reports (never visible to admins; organizations only with REPORT_SHARE consent) ----------
+
+model Report {
+  id                   String          @id @default(cuid())
+  reference            String          @unique
+  accessCodeHash       String
+  category             ReportCategory?
+  descriptionEncrypted String?
+  occurredOn           DateTime?
+  locationEncrypted    String?
+  immediateDanger      DangerAnswer    @default(UNSPECIFIED)
+  needs                ReportNeed[]
+  isAnonymous          Boolean         @default(true)
+  contactEncrypted     String?
+  contactAllowed       Boolean         @default(false)
+  status               ReportStatus    @default(RECEIVED)
+  retainUntil          DateTime
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  consents ConsentRecord[]
+
+  @@index([status])
+  @@index([retainUntil])
+  @@index([createdAt])
+}
+
+// ---------- Emergency requests (separate from reports) ----------
+
+model EmergencyRequest {
+  id                     String            @id @default(cuid())
+  reference              String            @unique
+  accessCodeHash         String
+  mode                   EmergencyMode     @default(DEMO)
+  category               EmergencyCategory
+  descriptionEncrypted   String?
+  locationTextEncrypted  String?
+  coordinatesEncrypted   String?
+  shareLocation          Boolean           @default(false)
+  contactMethod          ContactMethod     @default(NONE)
+  contactEncrypted       String?
+  status                 EmergencyStatus   @default(SUBMITTED)
+  partnerNotified        Boolean           @default(false) // only a verified integration may set this
+  partnerConfirmationRef String?
+  assignedOrganizationId String?
+  purgeAfter             DateTime
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  assignedOrganization Organization?  @relation(fields: [assignedOrganizationId], references: [id], onDelete: SetNull)
+  consents             ConsentRecord[]
+
+  @@index([status])
+  @@index([assignedOrganizationId])
+  @@index([purgeAfter])
+  @@index([createdAt])
+}
+
+// ---------- Referrals (created only by an explicit survivor action; never from a report) ----------
+
+model Referral {
+  id                  String         @id @default(cuid())
+  reference           String         @unique
+  accessCodeHash      String
+  organizationId      String
+  serviceId           String?
+  serviceNameSnapshot String
+  status              ReferralStatus @default(PENDING)
+  contactMethod       ContactMethod  @default(NONE)
+  contactEncrypted    String?
+  retainUntil         DateTime
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  service      SupportService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  consents     ConsentRecord[]
+
+  @@index([organizationId, status])
+  @@index([serviceId])
+  @@index([createdAt])
+  @@index([retainUntil])
+}
+
+// ---------- Consent (recorded separately; holds no personal identity) ----------
+
+model ConsentRecord {
+  id                 String         @id @default(cuid())
+  purpose            ConsentPurpose
+  textVersion        String
+  language           String
+  granted            Boolean        @default(true)
+  grantedAt          DateTime       @default(now())
+  revokedAt          DateTime?
+  reportId           String?
+  emergencyRequestId String?
+  referralId         String?
+  organizationId     String? // the organization the survivor chose to share with, if any
+
+  report           Report?           @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  emergencyRequest EmergencyRequest? @relation(fields: [emergencyRequestId], references: [id], onDelete: Cascade)
+  referral         Referral?         @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  organization     Organization?     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@index([emergencyRequestId])
+  @@index([referralId])
+  @@index([organizationId, purpose])
+}
+
+// ---------- Audit (never contains survivor information) ----------
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String?
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

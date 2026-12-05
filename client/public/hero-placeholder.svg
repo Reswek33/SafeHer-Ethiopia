@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 700" role="img" aria-label="Illustration of a shield with a heart">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a2a6e"/><stop offset="1" stop-color="#8a4a8f"/></linearGradient>
+    <radialGradient id="b" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#f6d9d0"/><stop offset="1" stop-color="#f6d9d0" stop-opacity="0"/></radialGradient>
+  </defs>
+  <circle cx="300" cy="320" r="270" fill="url(#b)"/>
+  <circle cx="300" cy="320" r="200" fill="#efe4f3"/>
+  <path d="M300 120 L450 175 V330 C450 430 385 500 300 540 C215 500 150 430 150 330 V175 Z" fill="url(#g)"/>
+  <path d="M300 235 C300 235 258 205 232 238 C208 270 238 312 300 362 C362 312 392 270 368 238 C342 205 300 235 300 235 Z" fill="#fff"/>
+</svg>
